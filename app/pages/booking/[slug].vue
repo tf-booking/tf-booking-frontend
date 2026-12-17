@@ -27,7 +27,7 @@
                     <div class="hero-overlay"></div>
                     <div class="hero-brand">klenda<span style="color:var(--tf-accent)">.</span></div>
                     <div class="hero-title">
-                        <h1>{{ business.name }}</h1>
+                        <h1 :style="{ '--longest-word': longestNameWord }">{{ business.name }}</h1>
                         <div class="hero-meta">
                             <span>{{ primaryCategory }}</span>
                             <span v-if="business.city">·</span>
@@ -606,6 +606,12 @@ const bookableServices = computed(() =>
 )
 
 const primaryCategory = computed(() => categoryChips.value[0] || 'Marcações')
+
+// Nº de letras da palavra mais comprida do nome - o título do hero encolhe
+// para que essa palavra caiba sempre numa linha (ex.: "KIKOBARBERSHOP").
+const longestNameWord = computed(() =>
+    Math.max(1, ...(business.value?.name || '').split(/\s+/).map((word) => word.length))
+)
 
 const categoryChips = computed(() => {
     const real = (business.value?.categories || []).filter(Boolean)
@@ -1288,6 +1294,9 @@ watch(slug, () => {
     position: relative;
     height: 340px;
     flex-shrink: 0;
+    /* Permite ao título medir a largura do hero (unidades cqw). */
+    container-type: inline-size;
+    overflow: hidden;
     background: repeating-linear-gradient(135deg, #17171d 0 14px, #111116 14px 28px);
 }
 
@@ -1327,10 +1336,13 @@ watch(slug, () => {
 
 .hero-title h1 {
     margin: 0;
-    font-size: 38px;
+    /* Nunca maior do que o necessário para a palavra mais comprida caber
+       numa linha (~0.8em por letra nesta fonte). */
+    font-size: min(38px, calc((100cqw - 48px) / (var(--longest-word, 8) * 0.8)));
     font-weight: 900;
     letter-spacing: 0;
     line-height: 0.92;
+    overflow-wrap: anywhere;
 }
 
 .hero-meta {
@@ -2245,8 +2257,8 @@ watch(slug, () => {
     }
 
     .landing .hero-title h1 {
-        font-size: clamp(46px, 5vw, 72px);
-        max-width: 9ch;
+        font-size: min(clamp(46px, 5vw, 72px), calc((100cqw - 108px) / (var(--longest-word, 8) * 0.8)));
+        max-width: max(9ch, calc(var(--longest-word, 8) * 0.8em));
     }
 
     .landing-body {
@@ -2440,7 +2452,7 @@ watch(slug, () => {
     }
 
     .hero-title h1 {
-        font-size: 34px;
+        font-size: min(34px, calc((100cqw - 48px) / (var(--longest-word, 8) * 0.8)));
     }
 
     .step-intro h2 {
