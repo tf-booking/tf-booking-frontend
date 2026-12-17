@@ -337,7 +337,7 @@ type Customer = {
     updated_at: string
 }
 
-const { apiFetch } = useApi()
+const { apiFetch, apiFetchAll } = useApi()
 
 const businesses = ref<Business[]>([])
 const selectedBusiness = ref<Business | null>(null)
@@ -612,11 +612,9 @@ const loadAppointmentsForCustomer = async () => {
         isLoadingAppointments.value = true
         appointmentsError.value = ''
 
-        const response = await apiFetch<{ results: Appointment[] }>(
+        appointments.value = await apiFetchAll<Appointment>(
             `/appointments/?customer=${selectedCustomer.value.id}`
         )
-
-        appointments.value = response.results
         loadedAppointmentsFor.value = selectedCustomer.value.uuid
     } catch (error) {
         console.error(error)

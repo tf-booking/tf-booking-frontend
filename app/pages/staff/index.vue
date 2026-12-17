@@ -528,7 +528,7 @@ type StaffBlock = {
     created_at: string
 }
 
-const { apiFetch } = useApi()
+const { apiFetch, apiFetchAll } = useApi()
 const { startAddSeatCheckout, billingError: billingSeatsError } = useBilling()
 const route = useRoute()
 
@@ -721,13 +721,18 @@ const loadStaffSchedule = async (staffId: number) => {
     try {
         isLoadingStaffSchedule.value = true
 
-        const [workingHoursResponse, blocksResponse] = await Promise.all([
-            apiFetch<{ results: WorkingHour[] }>(`/working-hours/?staff=${staffId}`),
-            apiFetch<{ results: StaffBlock[] }>(`/staff-blocks/?staff=${staffId}`),
+        // Só os bloqueios a partir de hoje (até 100): os passados não
+        // interessam aqui e um colaborador pode ter milhares.
+        const [workingHours, blocks] = await Promise.all([
+            apiFetchAll<WorkingHour>(`/working-hours/?staff=${staffId}`),
+            apiFetchAll<StaffBlock>(
+                `/staff-blocks/?staff=${staffId}&start_date=${formatDateInput(new Date())}`,
+                5
+            ),
         ])
 
-        workingHoursByStaff[staffId] = workingHoursResponse.results
-        blocksByStaff[staffId] = blocksResponse.results
+        workingHoursByStaff[staffId] = workingHours
+        blocksByStaff[staffId] = blocks
     } catch (error) {
         console.error(error)
         errorMessage.value = 'Não foi possível carregar o horário do colaborador.'

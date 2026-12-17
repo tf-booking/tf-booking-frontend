@@ -111,8 +111,30 @@ export const useApi = () => {
         }
     }
 
+    // As listas da API vêm paginadas (20 por página). Esta função segue as
+    // páginas até ao fim (ou até maxPages) e devolve tudo numa lista.
+    const apiFetchAll = async <T>(endpoint: string, maxPages = 50): Promise<T[]> => {
+        const results: T[] = []
+        const separator = endpoint.includes('?') ? '&' : '?'
+
+        for (let page = 1; page <= maxPages; page++) {
+            const response = await apiFetch<{ next: string | null; results: T[] }>(
+                `${endpoint}${separator}page=${page}`
+            )
+
+            results.push(...response.results)
+
+            if (!response.next) {
+                break
+            }
+        }
+
+        return results
+    }
+
     return {
         apiBase,
         apiFetch,
+        apiFetchAll,
     }
 }

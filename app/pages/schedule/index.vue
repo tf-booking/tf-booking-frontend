@@ -571,7 +571,7 @@ type GoogleCalendarStatus = {
     connected_at: string | null
 }
 
-const { apiFetch } = useApi()
+const { apiFetch, apiFetchAll } = useApi()
 const { isFree } = usePlan()
 const route = useRoute()
 const router = useRouter()
@@ -1253,7 +1253,7 @@ const handleDatesSet = async (info: DatesSetArg) => {
     visibleRange.start = formatDateInput(info.start)
     visibleRange.end = formatDateInput(endDate)
 
-    await Promise.all([loadAppointments(), loadClosedDays()])
+    await Promise.all([loadAppointments(), loadBlocks(), loadClosedDays()])
 }
 
 const computeCalendarTitle = (info: DatesSetArg) => {
@@ -1546,21 +1546,21 @@ const loadWorkingHours = async () => {
     }
 }
 
+// A API pagina (20 por página): sem ler todas as páginas a agenda só
+// mostrava os primeiros 20 bloqueios/marcações e escondia o resto.
+const fetchAllPages = apiFetchAll
+
 const loadBlocks = async () => {
-    if (!selectedStaffId.value) {
+    // Só o período visível - um colaborador pode ter milhares de bloqueios.
+    if (!selectedStaffId.value || !visibleRange.start || !visibleRange.end) {
         blocks.value = []
         return
     }
 
     try {
-        const response = await apiFetch<{
-            count: number
-            next: string | null
-            previous: string | null
-            results: StaffBlock[]
-        }>(`/staff-blocks/?staff=${selectedStaffId.value}`)
-
-        blocks.value = response.results
+        blocks.value = await fetchAllPages<StaffBlock>(
+            `/staff-blocks/?staff=${selectedStaffId.value}&start_date=${visibleRange.start}&end_date=${visibleRange.end}`
+        )
     } catch (error) {
         console.error(error)
         errorMessage.value = 'Não foi possível carregar os bloqueios.'
@@ -1578,16 +1578,11 @@ const loadAppointments = async () => {
 
         if (visibleRange.start && visibleRange.end) {
             endpoint += `&start_date=${visibleRange.start}&end_date=${visibleRange.end}`
+            appointments.value = await fetchAllPages<Appointment>(endpoint)
+        } else {
+            const response = await apiFetch<{ results: Appointment[] }>(endpoint)
+            appointments.value = response.results
         }
-
-        const response = await apiFetch<{
-            count: number
-            next: string | null
-            previous: string | null
-            results: Appointment[]
-        }>(endpoint)
-
-        appointments.value = response.results
     } catch (error) {
         console.error(error)
         errorMessage.value = 'Não foi possível carregar as marcações.'
@@ -1634,14 +1629,14 @@ const loadMobileDay = async () => {
         isLoadingMobileDay.value = true
         resetMessages()
 
-        const [appointmentsResponse, blocksResponse, workingHoursResponse, closedDaysResponse] = await Promise.all([
-            apiFetch<{ results: Appointment[] }>(
+        const [mobileAppointmentList, mobileBlockList, mobileWorkingHourList, closedDaysResponse] = await Promise.all([
+            fetchAllPages<Appointment>(
                 `/appointments/?business=${selectedBusiness.value.id}&date=${mobileDate.value}`
             ),
-            apiFetch<{ results: StaffBlock[] }>(
+            fetchAllPages<StaffBlock>(
                 `/staff-blocks/?business=${selectedBusiness.value.id}&date=${mobileDate.value}`
             ),
-            apiFetch<{ results: WorkingHour[] }>(
+            fetchAllPages<WorkingHour>(
                 `/working-hours/?business=${selectedBusiness.value.id}&weekday=${weekday}&is_active=true`
             ),
             apiFetch<ClosedDay[]>('/businesses/me-closed-days/', {
@@ -1653,9 +1648,9 @@ const loadMobileDay = async () => {
             }),
         ])
 
-        mobileAppointments.value = appointmentsResponse.results
-        mobileBlocks.value = blocksResponse.results
-        mobileWorkingHours.value = workingHoursResponse.results
+        mobileAppointments.value = mobileAppointmentList
+        mobileBlocks.value = mobileBlockList
+        mobileWorkingHours.value = mobileWorkingHourList
         mobileClosedReason.value = closedDaysResponse[0]?.reason ?? null
     } catch (error) {
         console.error(error)
