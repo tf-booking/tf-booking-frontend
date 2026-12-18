@@ -11,6 +11,9 @@ export type NotificationItem = {
     appointment_uuid: string | null
     appointment_start_at: string | null
     appointment_staff_member: number | null
+    staff_block_uuid?: string | null
+    staff_block_start_at?: string | null
+    staff_block_staff_member?: number | null
 }
 
 type NotificationListResponse = {

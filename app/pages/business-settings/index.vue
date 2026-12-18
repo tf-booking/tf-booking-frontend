@@ -136,6 +136,34 @@
                 </article>
 
                 <article class="card">
+                    <h2>Aviso do fim de uma série</h2>
+                    <p class="card-hint">
+                        Para marcações e bloqueios que se repetem "sem data limite": quanto tempo
+                        antes da última ocorrência o colaborador recebe o aviso (na app e por email)
+                        para prolongar a série.
+                    </p>
+
+                    <select v-model="recurrenceNoticeSelect" class="input">
+                        <option v-for="option in recurrenceNoticeOptions" :key="option.value" :value="String(option.value)">
+                            {{ option.label }}
+                        </option>
+                        <option value="custom">Personalizado</option>
+                    </select>
+
+                    <div v-if="recurrenceNoticeSelect === 'custom'" class="custom-field">
+                        <input
+                            v-model.number="form.recurrence_end_notice_days"
+                            class="input"
+                            type="number"
+                            min="1"
+                            max="365"
+                            step="1"
+                        />
+                        <span class="custom-suffix">dias antes</span>
+                    </div>
+                </article>
+
+                <article class="card">
                     <h2>Dias de fecho</h2>
                     <p class="card-hint">
                         Nestes dias o negócio aparece fechado - os clientes não veem horários
@@ -232,6 +260,7 @@ type SettingsForm = {
     scheduling_optimization: 'fixed' | 'smart'
     reminder_hours_before: number
     close_on_national_holidays: boolean
+    recurrence_end_notice_days: number
 }
 
 type ClosedDate = {
@@ -257,6 +286,7 @@ const form = reactive<SettingsForm>({
     scheduling_optimization: 'fixed',
     reminder_hours_before: 24,
     close_on_national_holidays: false,
+    recurrence_end_notice_days: 60,
 })
 
 const closedDates = ref<ClosedDate[]>([])
@@ -297,6 +327,22 @@ const reminderOptions = [
     { value: 48, label: '48 horas antes' },
     { value: 72, label: '72 horas antes' },
 ]
+
+const recurrenceNoticeOptions = [
+    { value: 7, label: '1 semana antes' },
+    { value: 14, label: '2 semanas antes' },
+    { value: 30, label: '1 mês antes' },
+    { value: 60, label: '2 meses antes' },
+    { value: 90, label: '3 meses antes' },
+]
+
+const recurrenceNoticeSelect = ref('60')
+
+watch(recurrenceNoticeSelect, (value) => {
+    if (value !== 'custom') {
+        form.recurrence_end_notice_days = Number(value)
+    }
+})
 
 const minNoticeSelect = ref('0')
 const maxHorizonSelect = ref('90')
@@ -376,11 +422,13 @@ const loadSettings = async () => {
         form.scheduling_optimization = response.scheduling_optimization
         form.reminder_hours_before = response.reminder_hours_before
         form.close_on_national_holidays = response.close_on_national_holidays
+        form.recurrence_end_notice_days = response.recurrence_end_notice_days ?? 60
 
         syncSelectFromValue(minNoticeSelect, minNoticeOptions, form.min_booking_notice_minutes)
         syncSelectFromValue(maxHorizonSelect, maxHorizonOptions, form.max_booking_horizon_days)
         syncSelectFromValue(slotIntervalSelect, slotIntervalOptions, form.slot_interval_minutes)
         syncSelectFromValue(reminderSelect, reminderOptions, form.reminder_hours_before)
+        syncSelectFromValue(recurrenceNoticeSelect, recurrenceNoticeOptions, form.recurrence_end_notice_days)
     } catch (error) {
         console.error(error)
         errorMessage.value = 'Não foi possível carregar as definições.'
@@ -412,6 +460,7 @@ const saveSettings = async () => {
                 scheduling_optimization: form.scheduling_optimization,
                 reminder_hours_before: form.reminder_hours_before,
                 close_on_national_holidays: form.close_on_national_holidays,
+                recurrence_end_notice_days: form.recurrence_end_notice_days,
             },
         })
 

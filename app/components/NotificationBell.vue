@@ -144,8 +144,34 @@ const closePanel = () => {
     }
 }
 
+const toDateQuery = (iso: string) => {
+    const date = new Date(iso)
+    const year = date.getFullYear()
+    const month = String(date.getMonth() + 1).padStart(2, '0')
+    const day = String(date.getDate()).padStart(2, '0')
+
+    return `${year}-${month}-${day}`
+}
+
 const handleNotificationClick = (notification: NotificationItem) => {
     markAsRead(notification.id)
+
+    // Avisos de bloqueios (ex.: série de bloqueios a terminar) abrem a agenda
+    // no dia desse bloqueio.
+    if (!notification.appointment_uuid && notification.staff_block_start_at) {
+        closePanel()
+
+        router.push({
+            path: '/schedule',
+            query: {
+                date: toDateQuery(notification.staff_block_start_at),
+                ...(notification.staff_block_staff_member
+                    ? { staff: String(notification.staff_block_staff_member) }
+                    : {}),
+            },
+        })
+        return
+    }
 
     if (!notification.appointment_uuid || !notification.appointment_start_at) {
         return
@@ -153,15 +179,10 @@ const handleNotificationClick = (notification: NotificationItem) => {
 
     closePanel()
 
-    const startDate = new Date(notification.appointment_start_at)
-    const year = startDate.getFullYear()
-    const month = String(startDate.getMonth() + 1).padStart(2, '0')
-    const day = String(startDate.getDate()).padStart(2, '0')
-
     router.push({
         path: '/schedule',
         query: {
-            date: `${year}-${month}-${day}`,
+            date: toDateQuery(notification.appointment_start_at),
             appointment: notification.appointment_uuid,
             ...(notification.appointment_staff_member
                 ? { staff: String(notification.appointment_staff_member) }

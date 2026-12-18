@@ -1872,6 +1872,7 @@ const saveBlock = async () => {
                         end_at: toDateTimePayload(occurrence.endDate, blockForm.end_time),
                         reason: blockForm.reason,
                         recurrence_group: recurrenceGroup,
+                        recurrence_no_end: Boolean(recurrenceGroup) && blockForm.repeat_no_end_date,
                     },
                 })
 
@@ -2055,6 +2056,7 @@ const saveAppointment = async () => {
                         customer_email: appointmentForm.customer_email,
                         discount_amount: Number(appointmentForm.discount_amount) || 0,
                         recurrence_group: recurrenceGroup,
+                        recurrence_no_end: Boolean(recurrenceGroup) && appointmentForm.repeat_no_end_date,
                         notes: appointmentForm.notes,
                         source: 'manual',
                     },
