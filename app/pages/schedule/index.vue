@@ -406,6 +406,11 @@
                                 Editar
                             </button>
 
+                            <button v-if="modalAppointment.recurrence_group" class="btn btn-secondary" type="button"
+                                @click="openSeriesExtend('appointment', modalAppointment.uuid)">
+                                Prolongar série
+                            </button>
+
                             <button class="btn btn-danger" type="button" @click="deleteAppointmentFromModal">
                                 Apagar marcação
                             </button>
@@ -492,6 +497,11 @@
                                 Editar
                             </button>
 
+                            <button v-if="modalBlock.recurrence_group" class="btn btn-secondary" type="button"
+                                @click="openSeriesExtend('block', modalBlock.uuid)">
+                                Prolongar série
+                            </button>
+
                             <button class="btn btn-danger" type="button" @click="deleteBlockFromModal">
                                 Apagar bloqueio
                             </button>
@@ -526,6 +536,68 @@
                             <button class="btn btn-link-back" type="button" :disabled="isDeletingSeries"
                                 @click="cancelSeriesDelete">
                                 Voltar
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-else-if="modalStep === 'series-extend' && seriesExtend" class="modal-form">
+                        <p class="tf-eyebrow">{{ seriesExtend.kind === 'block' ? 'Bloqueio' : 'Marcação' }} que se repete</p>
+                        <h2>{{ seriesExtend.title }}</h2>
+
+                        <p class="muted-text">
+                            A última ocorrência desta série é a <strong>{{ seriesExtend.lastLabel }}</strong>.
+                            Queres continuar a série?
+                        </p>
+
+                        <label class="toggle-row">
+                            <input v-model="seriesExtend.noEnd" type="checkbox" @change="resetSeriesExtendPlan" />
+                            <span>Sem data limite</span>
+                        </label>
+
+                        <div v-if="!seriesExtend.noEnd">
+                            <label class="label">Prolongar até</label>
+                            <DateField v-model="seriesExtend.until" @update:model-value="resetSeriesExtendPlan" />
+                        </div>
+
+                        <p v-if="seriesExtend.error" class="series-extend-error">{{ seriesExtend.error }}</p>
+
+                        <div v-if="seriesExtend.plan" class="series-extend-plan">
+                            <p v-if="seriesExtend.plan.to_create">
+                                Vão ser criadas <strong>{{ seriesExtend.plan.to_create }}</strong> ocorrências
+                                ({{ seriesExtend.plan.frequency }}),
+                                de {{ formatPlanDate(seriesExtend.plan.first) }} a {{ formatPlanDate(seriesExtend.plan.last) }}.
+                            </p>
+                            <p v-else>Não há nenhuma data livre para criar.</p>
+
+                            <div v-if="seriesExtend.plan.conflicts.length" class="series-extend-conflicts">
+                                <strong>
+                                    {{ seriesExtend.plan.conflicts.length }}
+                                    {{ seriesExtend.plan.conflicts.length === 1 ? 'data tem conflito e não vai' : 'datas têm conflito e não vão' }}
+                                    ser criada{{ seriesExtend.plan.conflicts.length === 1 ? '' : 's' }}:
+                                </strong>
+                                <ul>
+                                    <li v-for="conflict in seriesExtend.plan.conflicts" :key="conflict.start_at">
+                                        <span>{{ conflict.when }}</span>
+                                        <small>{{ conflict.reason }}</small>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+
+                        <div class="form-actions">
+                            <button v-if="!seriesExtend.plan" class="btn btn-accent" type="button"
+                                :disabled="seriesExtend.loading" @click="checkSeriesExtend">
+                                {{ seriesExtend.loading ? 'A verificar...' : 'Verificar e continuar' }}
+                            </button>
+
+                            <button v-else class="btn btn-accent" type="button"
+                                :disabled="seriesExtend.loading || !seriesExtend.plan.to_create" @click="applySeriesExtend">
+                                {{ seriesExtend.loading ? 'A criar...' : `Criar ${seriesExtend.plan.to_create} ocorrências` }}
+                            </button>
+
+                            <button class="btn btn-secondary" type="button" :disabled="seriesExtend.loading"
+                                @click="ignoreSeriesExtend">
+                                Ignorar
                             </button>
                         </div>
                     </div>
@@ -604,6 +676,7 @@ type ModalStep =
     | 'appointment-edit'
     | 'block-detail'
     | 'series-delete'
+    | 'series-extend'
 
 type GoogleCalendarStatus = {
     is_configured: boolean
@@ -1959,6 +2032,152 @@ const confirmSeriesDelete = async (scope: SeriesDeleteScope) => {
     }
 }
 
+type SeriesExtendPlan = {
+    frequency: string
+    total: number
+    to_create: number
+    first: string | null
+    last: string | null
+    conflicts: { start_at: string; when: string; reason: string }[]
+    created: number | null
+}
+
+// Prolongar uma série a terminar (aberto a partir do aviso "série a
+// terminar" ou do botão "Prolongar série"). Primeiro pede ao servidor o
+// plano (o que vai ser criado e onde há conflitos); só cria depois de
+// confirmado, e nunca cria por cima de conflitos.
+const seriesExtend = ref<{
+    kind: 'block' | 'appointment'
+    uuid: string
+    title: string
+    lastLabel: string
+    noEnd: boolean
+    until: string
+    plan: SeriesExtendPlan | null
+    loading: boolean
+    error: string
+} | null>(null)
+
+const formatPlanDate = (iso: string | null) => {
+    if (!iso) {
+        return ''
+    }
+
+    return new Date(iso).toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', year: 'numeric' })
+}
+
+const resetSeriesExtendPlan = () => {
+    if (seriesExtend.value) {
+        seriesExtend.value.plan = null
+        seriesExtend.value.error = ''
+    }
+}
+
+const seriesExtendEndpoint = () => {
+    const target = seriesExtend.value!
+    return target.kind === 'block'
+        ? `/staff-blocks/${target.uuid}/extend-series/`
+        : `/appointments/${target.uuid}/extend-series/`
+}
+
+const openSeriesExtend = async (kind: 'block' | 'appointment', uuid: string) => {
+    resetMessages()
+
+    try {
+        const item = kind === 'block'
+            ? await apiFetch<StaffBlock>(`/staff-blocks/${uuid}/`)
+            : await apiFetch<Appointment>(`/appointments/${uuid}/`)
+
+        const title = kind === 'block'
+            ? `Bloqueio "${(item as StaffBlock).reason || 'Bloqueado'}" · ${(item as StaffBlock).staff_member_name}`
+            : `${(item as Appointment).customer_name} · ${(item as Appointment).service_name}`
+
+        seriesExtend.value = {
+            kind,
+            uuid,
+            title,
+            lastLabel: formatDateTime(item.start_at),
+            noEnd: true,
+            until: '',
+            plan: null,
+            loading: false,
+            error: '',
+        }
+
+        modalStep.value = 'series-extend'
+        isModalOpen.value = true
+    } catch (error) {
+        console.error(error)
+        errorMessage.value = 'Não foi possível abrir esta série (pode já ter sido apagada).'
+    }
+}
+
+const requestSeriesExtend = async (apply: boolean) => {
+    const target = seriesExtend.value
+
+    if (!target) {
+        return null
+    }
+
+    if (!target.noEnd && !target.until) {
+        target.error = 'Escolhe até quando ou marca "Sem data limite".'
+        return null
+    }
+
+    target.loading = true
+    target.error = ''
+
+    try {
+        return await apiFetch<SeriesExtendPlan>(seriesExtendEndpoint(), {
+            method: 'POST',
+            body: {
+                no_end: target.noEnd,
+                until: target.noEnd ? null : target.until,
+                apply,
+            },
+        })
+    } catch (error: any) {
+        console.error(error)
+        target.error = error?.data?.detail || 'Não foi possível prolongar a série.'
+        return null
+    } finally {
+        target.loading = false
+    }
+}
+
+const checkSeriesExtend = async () => {
+    const plan = await requestSeriesExtend(false)
+
+    if (plan && seriesExtend.value) {
+        seriesExtend.value.plan = plan
+    }
+}
+
+const applySeriesExtend = async () => {
+    const result = await requestSeriesExtend(true)
+
+    if (!result) {
+        return
+    }
+
+    const skipped = result.conflicts.length
+    successMessage.value = `Série prolongada: ${result.created} ocorrências criadas`
+        + (skipped ? ` (${skipped} ${skipped === 1 ? 'data com conflito ficou' : 'datas com conflito ficaram'} de fora).` : '.')
+
+    seriesExtend.value = null
+    closeModal()
+    await refreshScheduleData()
+
+    if (isMobileLayout.value) {
+        await loadMobileDay()
+    }
+}
+
+const ignoreSeriesExtend = () => {
+    seriesExtend.value = null
+    closeModal()
+}
+
 const deleteBlock = async (uuid: string, scope: SeriesDeleteScope = '') => {
     try {
         await apiFetch(`/staff-blocks/${uuid}/`, {
@@ -2196,7 +2415,17 @@ const deleteAppointmentFromModal = async () => {
     await deleteAppointment(appointment.uuid)
 }
 
+const setDocumentScrollLock = (locked: boolean) => {
+    if (typeof document === 'undefined') {
+        return
+    }
+
+    document.documentElement.classList.toggle('tf-schedule-locked', locked)
+}
+
 watch(isMobileLayout, (mobile) => {
+    setDocumentScrollLock(mobile)
+
     if (mobile) {
         loadMobileDay()
     }
@@ -2206,9 +2435,11 @@ const consumeNotificationTargetQuery = () => {
     const dateFromQuery = typeof route.query.date === 'string' ? route.query.date : ''
     const appointmentUuidFromQuery = typeof route.query.appointment === 'string' ? route.query.appointment : ''
     const staffIdFromQuery = typeof route.query.staff === 'string' ? Number(route.query.staff) : null
+    const extendFromQuery = typeof route.query.extend === 'string' ? route.query.extend : ''
 
     return {
         date: dateFromQuery,
+        extend: extendFromQuery,
         appointmentUuid: appointmentUuidFromQuery,
         staffId: staffIdFromQuery && !Number.isNaN(staffIdFromQuery) ? staffIdFromQuery : null,
     }
@@ -2263,9 +2494,9 @@ const openAppointmentFromNotification = (appointmentUuid: string) => {
 }
 
 const goToNotificationTarget = async () => {
-    const { date, appointmentUuid, staffId } = consumeNotificationTargetQuery()
+    const { date, appointmentUuid, staffId, extend } = consumeNotificationTargetQuery()
 
-    if (!date && !appointmentUuid) {
+    if (!date && !appointmentUuid && !extend) {
         return
     }
 
@@ -2285,6 +2516,21 @@ const goToNotificationTarget = async () => {
         api?.gotoDate(date)
     }
 
+    if (extend) {
+        const [kind, uuid] = extend.split(':')
+
+        const nextQuery = { ...route.query }
+        delete nextQuery.extend
+        delete nextQuery.date
+        delete nextQuery.staff
+        await router.replace({ query: nextQuery })
+
+        if ((kind === 'block' || kind === 'appointment') && uuid) {
+            await openSeriesExtend(kind, uuid)
+        }
+        return
+    }
+
     if (appointmentUuid) {
         openAppointmentFromNotification(appointmentUuid)
     }
@@ -2294,7 +2540,7 @@ const goToNotificationTarget = async () => {
 // uma notificação nova), a navegação só muda a query — a página não remonta,
 // por isso o onMounted sozinho não chega para reagir ao clique.
 watch(
-    () => [route.query.date, route.query.appointment, route.query.staff],
+    () => [route.query.date, route.query.appointment, route.query.staff, route.query.extend],
     () => {
         if (isInitializing.value) {
             return
@@ -2312,6 +2558,7 @@ onMounted(async () => {
 
     mobileDate.value = dateFromQuery || todayDate()
     updateIsMobileLayout()
+    setDocumentScrollLock(isMobileLayout.value)
     window.addEventListener('resize', updateIsMobileLayout)
 
     if (staffIdFromQuery) {
@@ -2356,8 +2603,22 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
     window.removeEventListener('resize', updateIsMobileLayout)
+    setDocumentScrollLock(false)
 })
 </script>
+
+<style>
+/* Agenda no telemóvel: a página por trás fica bloqueada (sem scroll nem o
+   "elástico" do iPhone) - só a grelha da agenda faz scroll. Sem isto, ao
+   arrastar, o documento inteiro mexia e a barra do topo deslizava por cima
+   da agenda. */
+html.tf-schedule-locked,
+html.tf-schedule-locked body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+}
+</style>
 
 <style scoped>
 .schedule-page {
@@ -3009,6 +3270,56 @@ button:disabled {
     min-width: 0;
 }
 
+.series-extend-plan {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--tf-cream, #f6f2e9);
+    font-size: 14px;
+}
+
+.series-extend-plan p {
+    margin: 0;
+}
+
+.series-extend-conflicts {
+    display: grid;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid #fecaca;
+    border-radius: 12px;
+    background: #fef2f2;
+    color: #991b1b;
+    font-size: 13px;
+}
+
+.series-extend-conflicts ul {
+    display: grid;
+    gap: 6px;
+    max-height: 180px;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.series-extend-conflicts li {
+    display: grid;
+}
+
+.series-extend-conflicts small {
+    color: #b91c1c;
+}
+
+.series-extend-error {
+    margin: 8px 0 0;
+    color: #b91c1c;
+    font-size: 13px;
+    font-weight: 700;
+}
+
 .series-delete-options {
     display: grid;
     gap: 10px;
@@ -3106,7 +3417,9 @@ button:disabled {
 
     .schedule-page-locked {
         overflow: hidden;
-        height: 100dvh;
+        /* 62px = barra do topo: a página não pode ser mais alta que o ecrã,
+           senão o documento faz scroll e a barra "desliza" sobre a agenda. */
+        height: calc(100dvh - 62px);
     }
 
     .calendar-card-mobile {

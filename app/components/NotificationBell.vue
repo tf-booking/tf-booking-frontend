@@ -156,8 +156,22 @@ const toDateQuery = (iso: string) => {
 const handleNotificationClick = (notification: NotificationItem) => {
     markAsRead(notification.id)
 
-    // Avisos de bloqueios (ex.: série de bloqueios a terminar) abrem a agenda
-    // no dia desse bloqueio.
+    // Aviso "série a terminar": abre a agenda com a janela para prolongar
+    // (ou ignorar) a série.
+    if (notification.notification_type === 'recurrence_ending') {
+        const blockUuid = notification.staff_block_uuid
+        const target = blockUuid
+            ? `block:${blockUuid}`
+            : notification.appointment_uuid ? `appointment:${notification.appointment_uuid}` : ''
+
+        if (target) {
+            closePanel()
+            router.push({ path: '/schedule', query: { extend: target } })
+            return
+        }
+    }
+
+    // Avisos de bloqueios abrem a agenda no dia desse bloqueio.
     if (!notification.appointment_uuid && notification.staff_block_start_at) {
         closePanel()
 
