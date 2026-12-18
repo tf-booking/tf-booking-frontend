@@ -170,6 +170,42 @@ watch(
     { immediate: true }
 )
 
+// Com o menu ou as notificações abertos (telemóvel), a página de trás não
+// pode fazer scroll - só o próprio painel.
+// iPhones mais antigos ignoram overflow:hidden no body: aí, arrastar o dedo
+// fora do painel (ou num painel já no fim) também é travado.
+const blockBackgroundTouch = (event: TouchEvent) => {
+    const target = event.target as HTMLElement | null
+
+    if (target?.closest('.s-panel, .nb-list')) {
+        return
+    }
+
+    event.preventDefault()
+}
+
+const setPanelScrollLock = (locked: boolean) => {
+    if (typeof document === 'undefined') {
+        return
+    }
+
+    document.documentElement.classList.toggle('tf-panel-open', locked)
+
+    if (locked) {
+        document.addEventListener('touchmove', blockBackgroundTouch, { passive: false })
+    } else {
+        document.removeEventListener('touchmove', blockBackgroundTouch)
+    }
+}
+
+watch(activeMobilePanel, (panel) => {
+    setPanelScrollLock(Boolean(panel))
+})
+
+onBeforeUnmount(() => {
+    setPanelScrollLock(false)
+})
+
 const closeMobileMenu = () => {
     if (activeMobilePanel.value === 'sidebar-menu') {
         activeMobilePanel.value = null
@@ -227,6 +263,18 @@ watch(
     }
 )
 </script>
+
+<style>
+/* Menu/notificações abertos no telemóvel: bloqueia o scroll da página de
+   trás (incluindo o "elástico" do iPhone). */
+@media (max-width: 900px) {
+    html.tf-panel-open,
+    html.tf-panel-open body {
+        overflow: hidden;
+        overscroll-behavior: none;
+    }
+}
+</style>
 
 <style scoped>
 .sidebar {
@@ -527,6 +575,8 @@ watch(
         background: var(--tf-black);
         box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.8);
         overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-overflow-scrolling: touch;
     }
 
     .s-panel.open {

@@ -390,6 +390,8 @@ onBeforeUnmount(() => {
     flex-direction: column;
     gap: 2px;
     overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     padding: 8px;
 }
 
