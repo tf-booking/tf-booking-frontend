@@ -36,10 +36,10 @@
                 @click.self="(event) => handleColumnClick(event, staff.id)"
             >
                 <div
-                    v-for="wh in workingHoursByStaff[staff.id] || []"
-                    :key="`wh-${wh.id}`"
-                    class="smb-working-hour"
-                    :style="workingHourStyle(wh)"
+                    v-for="segment in offHoursByStaff[staff.id] || []"
+                    :key="`off-${segment.start}`"
+                    class="smb-off-hours"
+                    :style="{ top: `${segment.start * PX_PER_MINUTE}px`, height: `${(segment.end - segment.start) * PX_PER_MINUTE}px` }"
                 ></div>
 
                 <div
@@ -52,7 +52,10 @@
                     v-for="item in layoutItemsByStaff[staff.id] || []"
                     :key="item.key"
                     class="smb-event"
-                    :class="{ 'is-block': item.type === 'block' }"
+                    :class="{
+                        'is-block': item.type === 'block',
+                        'is-next': item.type === 'appointment' && (item.source as Appointment).id === nextAppointmentId,
+                    }"
                     :style="eventStyle(
                         item.start_at,
                         item.end_at,
@@ -334,21 +337,48 @@ const minutesFromMidnight = (iso: string) => {
     return date.getHours() * 60 + date.getMinutes()
 }
 
-const workingHourStyle = (wh: WorkingHour) => {
-    const [whStartHour = 0, whStartMinute = 0] = wh.start_time.split(':').map(Number)
-    const [whEndHour = 0, whEndMinute = 0] = wh.end_time.split(':').map(Number)
-
-    const startMinutes = whStartHour * 60 + whStartMinute - startHour.value * 60
-    const endMinutes = whEndHour * 60 + whEndMinute - startHour.value * 60
-
-    const top = Math.max(0, startMinutes) * PX_PER_MINUTE
-    const height = Math.max(0, endMinutes - Math.max(0, startMinutes)) * PX_PER_MINUTE
-
-    return {
-        top: `${top}px`,
-        height: `${height}px`,
-    }
+const timeToMinutes = (time: string) => {
+    const [hour = 0, minute = 0] = time.split(':').map(Number)
+    return hour * 60 + minute
 }
+
+// Como na buk: o horário de trabalho (onde o cliente pode marcar) fica
+// branco e o resto - fora do horário - fica às riscas cinzentas. Calcula,
+// por colaborador, os intervalos (em minutos desde o topo da grelha) que
+// ficam FORA do horário de trabalho.
+const offHoursByStaff = computed(() => {
+    const total = (endHour.value - startHour.value) * 60
+    const offset = startHour.value * 60
+    const map: Record<number, { start: number; end: number }[]> = {}
+
+    for (const staff of props.staffMembers) {
+        const working = (workingHoursByStaff.value[staff.id] || [])
+            .map((wh) => ({
+                start: Math.max(0, timeToMinutes(wh.start_time) - offset),
+                end: Math.min(total, timeToMinutes(wh.end_time) - offset),
+            }))
+            .filter((range) => range.end > range.start)
+            .sort((a, b) => a.start - b.start)
+
+        const segments: { start: number; end: number }[] = []
+        let cursor = 0
+
+        for (const range of working) {
+            if (range.start > cursor) {
+                segments.push({ start: cursor, end: range.start })
+            }
+            cursor = Math.max(cursor, range.end)
+        }
+
+        if (cursor < total) {
+            segments.push({ start: cursor, end: total })
+        }
+
+        map[staff.id] = segments
+    }
+
+    return map
+})
 
 const eventStyle = (
     startAt: string,
@@ -505,11 +535,18 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
     );
 }
 
-.smb-working-hour {
+.smb-off-hours {
     position: absolute;
     left: 0;
     right: 0;
-    background: rgba(194, 232, 0, 0.16);
+    background-image: repeating-linear-gradient(
+        135deg,
+        rgba(148, 163, 184, 0.35) 0,
+        rgba(148, 163, 184, 0.35) 1px,
+        transparent 1px,
+        transparent 7px
+    );
+    background-color: rgba(241, 245, 249, 0.8);
     pointer-events: none;
 }
 
@@ -529,6 +566,13 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
     border: 1px solid;
     border-radius: 6px;
     cursor: pointer;
+}
+
+/* Próxima marcação: barra lima à esquerda (o fundo fica preto). */
+.smb-event.is-next {
+    border-width: 2px;
+    box-shadow: inset 4px 0 0 #d7ff3e;
+    padding-left: 8px;
 }
 
 /* Bloqueio: riscas horizontais para se distinguir logo de uma marcação. */

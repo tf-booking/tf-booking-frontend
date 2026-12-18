@@ -106,7 +106,7 @@
                     </div>
 
                     <p v-if="!isMobileLayout" class="cal-hint">
-                        A área verde-clara mostra o horário de trabalho do colaborador. Clica ou arrasta na agenda para criar uma marcação ou bloqueio.
+                        O branco é o horário de trabalho do colaborador; as riscas cinzentas estão fora do horário. Clica ou arrasta na agenda para criar uma marcação ou bloqueio.
                     </p>
 
                     <p v-if="errorMessage" class="error-message">
@@ -885,18 +885,6 @@ const calendarEvents = computed<EventInput[]>(() => {
         },
     }))
 
-    const workingHourEvents: EventInput[] = workingHours.value.map((hour) => ({
-        id: `working-${hour.id}`,
-        daysOfWeek: [toFullCalendarWeekday(hour.weekday)],
-        startTime: normalizeTime(hour.start_time),
-        endTime: normalizeTime(hour.end_time),
-        display: 'background',
-        backgroundColor: 'rgba(194, 232, 0, 0.16)',
-        extendedProps: {
-            type: 'working-hour',
-        },
-    }))
-
     const blockColors = getBlockColors()
 
     const blockEvents: EventInput[] = blocks.value.map((block) => ({
@@ -926,6 +914,7 @@ const calendarEvents = computed<EventInput[]>(() => {
             backgroundColor: colors.backgroundColor,
             borderColor: colors.borderColor,
             textColor: colors.textColor,
+            classNames: appointment.id === nextAppointmentId.value ? ['tf-next-event'] : [],
             extendedProps: {
                 type: 'appointment',
                 source: appointment,
@@ -936,7 +925,6 @@ const calendarEvents = computed<EventInput[]>(() => {
 
     return [
         ...closedDayEvents,
-        ...workingHourEvents,
         ...blockEvents,
         ...appointmentEvents,
     ]
@@ -1014,6 +1002,15 @@ const calendarOptions = computed<CalendarOptions>(() => ({
     allDaySlot: false,
     nowIndicator: true,
     height: 'auto',
+    // Como na buk: horário de trabalho em branco, o resto às riscas
+    // cinzentas (.fc-non-business). Sem horário nenhum, tudo às riscas.
+    businessHours: workingHours.value.length
+        ? workingHours.value.map((hour) => ({
+            daysOfWeek: [toFullCalendarWeekday(hour.weekday)],
+            startTime: normalizeTime(hour.start_time),
+            endTime: normalizeTime(hour.end_time),
+        }))
+        : { daysOfWeek: [], startTime: '00:00', endTime: '00:00' },
     slotMinTime: `${String(desktopVisibleHours.value.start).padStart(2, '0')}:00:00`,
     slotMaxTime: `${String(desktopVisibleHours.value.end).padStart(2, '0')}:00:00`,
     slotDuration: minutesToDuration(slotIntervalMinutes.value),
@@ -2689,6 +2686,23 @@ button:disabled {
 }
 
 /* Bloqueio: riscas horizontais para se distinguir logo de uma marcação. */
+/* Próxima marcação: barra lima à esquerda (o fundo fica preto). */
+.calendar-card :deep(.fc-non-business) {
+    background-color: rgba(241, 245, 249, 0.8);
+    background-image: repeating-linear-gradient(
+        135deg,
+        rgba(148, 163, 184, 0.35) 0,
+        rgba(148, 163, 184, 0.35) 1px,
+        transparent 1px,
+        transparent 7px
+    );
+}
+
+.calendar-card :deep(.tf-next-event) {
+    border-width: 2px;
+    box-shadow: inset 4px 0 0 #d7ff3e;
+}
+
 .calendar-card :deep(.tf-block-event) {
     background-image: repeating-linear-gradient(
         180deg,

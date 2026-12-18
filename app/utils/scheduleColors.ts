@@ -16,8 +16,11 @@ export const getAppointmentColors = (appointment: AppointmentLike, isNext: boole
         return { backgroundColor: '#f0ece2', borderColor: '#d8d1c3', textColor: '#8a857a' }
     }
 
+    // A próxima marcação continua preta (é uma marcação como as outras) e
+    // destaca-se só pelo contorno/barra lima - um fundo lima confundia-se
+    // com o verde claro do horário livre.
     if (isNext) {
-        return { backgroundColor: '#d7ff3e', borderColor: '#c2e800', textColor: '#0b0b0f' }
+        return { backgroundColor: '#0b0b0f', borderColor: '#d7ff3e', textColor: '#ffffff' }
     }
 
     return { backgroundColor: '#0b0b0f', borderColor: '#0b0b0f', textColor: '#ffffff' }
