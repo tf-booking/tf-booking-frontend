@@ -136,6 +136,36 @@
                 </article>
 
                 <article class="card">
+                    <h2>Cores da agenda</h2>
+                    <p class="card-hint">
+                        Escolhe a cor de cada tipo de coisa na agenda. O texto, o contorno e as riscas
+                        ajustam-se automaticamente à cor escolhida.
+                    </p>
+
+                    <div class="color-list">
+                        <label v-for="key in scheduleColorKeys" :key="key" class="color-row">
+                            <span class="color-preview" :style="colorPreviewStyle(key)">
+                                {{ key === 'block' ? 'Bloqueio' : 'Cliente' }}
+                            </span>
+                            <span class="color-text">
+                                <strong>{{ SCHEDULE_COLOR_LABELS[key].label }}</strong>
+                                <small>{{ SCHEDULE_COLOR_LABELS[key].hint }}</small>
+                            </span>
+                            <input v-model="form.schedule_colors[key]" class="color-input" type="color" />
+                        </label>
+                    </div>
+
+                    <button
+                        v-if="hasCustomColors"
+                        class="btn btn-secondary reset-colors"
+                        type="button"
+                        @click="resetScheduleColors"
+                    >
+                        Repor cores originais
+                    </button>
+                </article>
+
+                <article class="card">
                     <h2>Aviso do fim de uma série</h2>
                     <p class="card-hint">
                         Para marcações e bloqueios que se repetem "sem data limite": quanto tempo
@@ -248,6 +278,15 @@
 </template>
 
 <script setup lang="ts">
+import {
+    DEFAULT_SCHEDULE_COLORS,
+    SCHEDULE_COLOR_LABELS,
+    getAppointmentColors,
+    getBlockColors,
+    resolveScheduleColors,
+    withAlpha,
+    type ScheduleColorPalette,
+} from '~/utils/scheduleColors'
 definePageMeta({
     middleware: ['auth', 'owner-or-manager', 'first-service'],
     layout: 'backoffice',
@@ -261,6 +300,7 @@ type SettingsForm = {
     reminder_hours_before: number
     close_on_national_holidays: boolean
     recurrence_end_notice_days: number
+    schedule_colors: ScheduleColorPalette
 }
 
 type ClosedDate = {
@@ -287,7 +327,41 @@ const form = reactive<SettingsForm>({
     reminder_hours_before: 24,
     close_on_national_holidays: false,
     recurrence_end_notice_days: 60,
+    schedule_colors: { ...DEFAULT_SCHEDULE_COLORS },
 })
+
+const { setPalette: setSchedulePalette } = useScheduleColors()
+const scheduleColorKeys = Object.keys(DEFAULT_SCHEDULE_COLORS) as (keyof ScheduleColorPalette)[]
+
+const hasCustomColors = computed(() =>
+    scheduleColorKeys.some((key) => form.schedule_colors[key] !== DEFAULT_SCHEDULE_COLORS[key])
+)
+
+const resetScheduleColors = () => {
+    form.schedule_colors = { ...DEFAULT_SCHEDULE_COLORS }
+}
+
+// Pré-visualização igual à da agenda.
+const colorPreviewStyle = (key: keyof ScheduleColorPalette) => {
+    const palette = form.schedule_colors
+    const colors = key === 'block'
+        ? getBlockColors(palette)
+        : getAppointmentColors(
+            { id: 0, status: key === 'no_show' ? 'no_show' : 'confirmed' },
+            key === 'next_appointment',
+            palette,
+        )
+
+    return {
+        background: colors.backgroundColor,
+        color: colors.textColor,
+        border: `${key === 'next_appointment' ? 2 : 1}px solid ${colors.borderColor}`,
+        boxShadow: key === 'next_appointment' ? `inset 4px 0 0 ${palette.next_appointment}` : 'none',
+        backgroundImage: key === 'block'
+            ? `repeating-linear-gradient(180deg, ${withAlpha(palette.block, 0.22)} 0, ${withAlpha(palette.block, 0.22)} 2px, transparent 2px, transparent 8px)`
+            : 'none',
+    }
+}
 
 const closedDates = ref<ClosedDate[]>([])
 const isLoadingClosedDates = ref(true)
@@ -423,6 +497,7 @@ const loadSettings = async () => {
         form.reminder_hours_before = response.reminder_hours_before
         form.close_on_national_holidays = response.close_on_national_holidays
         form.recurrence_end_notice_days = response.recurrence_end_notice_days ?? 60
+        form.schedule_colors = resolveScheduleColors(response.schedule_colors)
 
         syncSelectFromValue(minNoticeSelect, minNoticeOptions, form.min_booking_notice_minutes)
         syncSelectFromValue(maxHorizonSelect, maxHorizonOptions, form.max_booking_horizon_days)
@@ -461,8 +536,16 @@ const saveSettings = async () => {
                 reminder_hours_before: form.reminder_hours_before,
                 close_on_national_holidays: form.close_on_national_holidays,
                 recurrence_end_notice_days: form.recurrence_end_notice_days,
+                // Só guarda as cores alteradas - as outras seguem o defeito.
+                schedule_colors: Object.fromEntries(
+                    scheduleColorKeys
+                        .filter((key) => form.schedule_colors[key] !== DEFAULT_SCHEDULE_COLORS[key])
+                        .map((key) => [key, form.schedule_colors[key]])
+                ),
             },
         })
+
+        setSchedulePalette(form.schedule_colors)
 
         successMessage.value = 'Guardado automaticamente.'
     } catch (error) {
@@ -615,6 +698,58 @@ onMounted(async () => {
     color: var(--tf-muted);
     font-size: 14px;
     line-height: 1.45;
+}
+
+.color-list {
+    display: grid;
+    gap: 10px;
+    margin-top: 12px;
+}
+
+.color-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 12px;
+    cursor: pointer;
+}
+
+.color-preview {
+    overflow: hidden;
+    padding: 8px 8px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.color-text {
+    display: grid;
+    min-width: 0;
+}
+
+.color-text strong {
+    font-size: 14px;
+}
+
+.color-text small {
+    color: var(--tf-muted);
+    font-size: 12px;
+}
+
+.color-input {
+    width: 44px;
+    height: 36px;
+    padding: 2px;
+    border: 1px solid var(--tf-border);
+    border-radius: 10px;
+    background: var(--tf-white, #fff);
+    cursor: pointer;
+}
+
+.reset-colors {
+    margin-top: 12px;
 }
 
 .custom-field {

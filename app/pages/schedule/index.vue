@@ -46,7 +46,7 @@
             </div>
 
             <div v-else class="schedule-body">
-                <div class="card calendar-card" :class="{ 'calendar-card-mobile': isMobileLayout }">
+                <div class="card calendar-card" :class="{ 'calendar-card-mobile': isMobileLayout }" :style="scheduleCssVars">
                     <div v-if="!isMobileLayout" class="cal-toolbar">
                         <div class="cal-toolbar-left">
                             <h2 class="cal-title">{{ calendarTitle }}</h2>
@@ -556,7 +556,7 @@ import type {
     StaffMember,
     WorkingHour,
 } from '~/types/schedule'
-import { findNextAppointmentId, getAppointmentColors, getBlockColors, getClosedDayColors } from '~/utils/scheduleColors'
+import { findNextAppointmentId, getAppointmentColors, getBlockColors, getClosedDayColors, getScheduleCssVars } from '~/utils/scheduleColors'
 import { computeVisibleHours } from '~/utils/scheduleRange'
 
 definePageMeta({
@@ -858,6 +858,9 @@ const isGoogleCalendarButtonDisabled = computed(() => {
     )
 })
 
+const { palette: schedulePalette, loadPalette: loadSchedulePalette } = useScheduleColors()
+const scheduleCssVars = computed(() => getScheduleCssVars(schedulePalette.value))
+
 const nextAppointmentId = computed(() => {
     return findNextAppointmentId(appointments.value)
 })
@@ -885,7 +888,7 @@ const calendarEvents = computed<EventInput[]>(() => {
         },
     }))
 
-    const blockColors = getBlockColors()
+    const blockColors = getBlockColors(schedulePalette.value)
 
     const blockEvents: EventInput[] = blocks.value.map((block) => ({
         id: `block-${block.uuid}`,
@@ -904,7 +907,7 @@ const calendarEvents = computed<EventInput[]>(() => {
     }))
 
     const appointmentEvents: EventInput[] = appointments.value.map((appointment) => {
-        const colors = getAppointmentColors(appointment, appointment.id === nextAppointmentId.value)
+        const colors = getAppointmentColors(appointment, appointment.id === nextAppointmentId.value, schedulePalette.value)
 
         return {
             id: `appointment-${appointment.uuid}`,
@@ -2324,6 +2327,7 @@ onMounted(async () => {
             loadGoogleCalendarStatus(),
             loadServices(),
             loadStaff(),
+            loadSchedulePalette(selectedBusiness.value?.uuid),
         ])
 
         // Estas 3 dependem do colaborador escolhido (definido dentro de loadStaff).
@@ -2700,14 +2704,14 @@ button:disabled {
 
 .calendar-card :deep(.tf-next-event) {
     border-width: 2px;
-    box-shadow: inset 4px 0 0 #d7ff3e;
+    box-shadow: inset 4px 0 0 var(--tf-next-color, #d7ff3e);
 }
 
 .calendar-card :deep(.tf-block-event) {
     background-image: repeating-linear-gradient(
         180deg,
-        rgba(239, 68, 68, 0.22) 0,
-        rgba(239, 68, 68, 0.22) 2px,
+        var(--tf-block-stripe, rgba(239, 68, 68, 0.22)) 0,
+        var(--tf-block-stripe, rgba(239, 68, 68, 0.22)) 2px,
         transparent 2px,
         transparent 8px
     );

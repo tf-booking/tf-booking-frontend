@@ -1,5 +1,5 @@
 <template>
-    <div ref="rootRef" class="smb-root">
+    <div ref="rootRef" class="smb-root" :style="scheduleCssVars">
         <div class="smb-grid" :style="{ gridTemplateColumns: `52px repeat(${staffMembers.length}, minmax(120px, 1fr))` }">
             <div class="smb-corner"></div>
 
@@ -61,7 +61,7 @@
                         item.end_at,
                         item.type === 'block'
                             ? blockColors
-                            : getAppointmentColors(item.source as Appointment, (item.source as Appointment).id === nextAppointmentId),
+                            : getAppointmentColors(item.source as Appointment, (item.source as Appointment).id === nextAppointmentId, palette),
                         item.column,
                         item.columnCount
                     )"
@@ -85,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { getAppointmentColors, getBlockColors, findNextAppointmentId } from '~/utils/scheduleColors'
+import { getAppointmentColors, getBlockColors, getScheduleCssVars, findNextAppointmentId } from '~/utils/scheduleColors'
 import { computeVisibleHours } from '~/utils/scheduleRange'
 import type {
     Appointment,
@@ -149,7 +149,9 @@ const pxPerMinute = computed(() => {
 const totalHeight = computed(() => (endHour.value - startHour.value) * 60 * pxPerMinute.value)
 const slotHeightPx = computed(() => (props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30) * pxPerMinute.value)
 
-const blockColors = getBlockColors()
+const { palette } = useScheduleColors()
+const blockColors = computed(() => getBlockColors(palette.value))
+const scheduleCssVars = computed(() => getScheduleCssVars(palette.value))
 
 const timeSlots = computed(() => {
     const slots: { minutes: number; label: string }[] = []
@@ -603,7 +605,7 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
 /* Próxima marcação: barra lima à esquerda (o fundo fica preto). */
 .smb-event.is-next {
     border-width: 2px;
-    box-shadow: inset 4px 0 0 #d7ff3e;
+    box-shadow: inset 4px 0 0 var(--tf-next-color, #d7ff3e);
     padding-left: 8px;
 }
 
@@ -611,8 +613,8 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
 .smb-event.is-block {
     background-image: repeating-linear-gradient(
         180deg,
-        rgba(239, 68, 68, 0.22) 0,
-        rgba(239, 68, 68, 0.22) 2px,
+        var(--tf-block-stripe, rgba(239, 68, 68, 0.22)) 0,
+        var(--tf-block-stripe, rgba(239, 68, 68, 0.22)) 2px,
         transparent 2px,
         transparent 8px
     ) !important;
