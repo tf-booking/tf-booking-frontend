@@ -119,10 +119,17 @@ const HEADER_HEIGHT = 48
 // Só o horário útil do dia: o horário de trabalho dos colaboradores visíveis,
 // alargado se houver marcações/bloqueios fora dele (bloqueios de dia
 // inteiro, ex. férias, não contam - ver computeVisibleHours).
-const visibleHours = computed(() => computeVisibleHours(
-    props.workingHours,
-    [...props.appointments, ...props.blocks],
-))
+// Só conta colaboradores com coluna na agenda: ex. um colaborador
+// arquivado com bloqueios até às 20h30 esticava a agenda com horas vazias.
+const visibleHours = computed(() => {
+    const visibleIds = new Set(props.staffMembers.map((staff) => staff.id))
+    const isVisible = (item: { staff_member: number }) => visibleIds.has(item.staff_member)
+
+    return computeVisibleHours(
+        props.workingHours.filter(isVisible),
+        [...props.appointments.filter(isVisible), ...props.blocks.filter(isVisible)],
+    )
+})
 const startHour = computed(() => visibleHours.value.start)
 const endHour = computed(() => visibleHours.value.end)
 const totalHeight = computed(() => (endHour.value - startHour.value) * 60 * PX_PER_MINUTE)
