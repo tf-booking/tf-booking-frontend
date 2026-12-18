@@ -2842,11 +2842,14 @@ button:disabled {
 .modal-overlay {
     position: fixed;
     inset: 0;
-    z-index: 200;
+    z-index: 400; /* acima da barra do topo do telemóvel (260) - senão o X ficava tapado */
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 24px;
+    /* iPhone com a app instalada: não ficar por baixo da barra de estado */
+    padding-top: max(24px, env(safe-area-inset-top));
+    padding-bottom: max(24px, env(safe-area-inset-bottom));
     background: rgba(11, 11, 15, 0.55);
 }
 

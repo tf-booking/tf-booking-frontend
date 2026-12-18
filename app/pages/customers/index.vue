@@ -876,7 +876,7 @@ onMounted(async () => {
 .modal-overlay {
     position: fixed;
     inset: 0;
-    z-index: 200;
+    z-index: 400; /* acima da barra do topo do telemóvel (260) */
     display: flex;
     align-items: center;
     justify-content: center;
