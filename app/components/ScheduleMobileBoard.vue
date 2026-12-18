@@ -335,11 +335,11 @@ const minutesFromMidnight = (iso: string) => {
 }
 
 const workingHourStyle = (wh: WorkingHour) => {
-    const [startHour, startMinute] = wh.start_time.split(':').map(Number)
-    const [endHour, endMinute] = wh.end_time.split(':').map(Number)
+    const [whStartHour = 0, whStartMinute = 0] = wh.start_time.split(':').map(Number)
+    const [whEndHour = 0, whEndMinute = 0] = wh.end_time.split(':').map(Number)
 
-    const startMinutes = startHour * 60 + startMinute - startHour.value * 60
-    const endMinutes = endHour * 60 + endMinute - startHour.value * 60
+    const startMinutes = whStartHour * 60 + whStartMinute - startHour.value * 60
+    const endMinutes = whEndHour * 60 + whEndMinute - startHour.value * 60
 
     const top = Math.max(0, startMinutes) * PX_PER_MINUTE
     const height = Math.max(0, endMinutes - Math.max(0, startMinutes)) * PX_PER_MINUTE
