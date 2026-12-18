@@ -1,5 +1,5 @@
 <template>
-    <div class="smb-root">
+    <div ref="rootRef" class="smb-root">
         <div class="smb-grid" :style="{ gridTemplateColumns: `52px repeat(${staffMembers.length}, minmax(120px, 1fr))` }">
             <div class="smb-corner"></div>
 
@@ -22,7 +22,7 @@
                     v-show="slot.minutes > 0"
                     :key="slot.minutes"
                     class="smb-time-label"
-                    :style="{ top: `${slot.minutes * PX_PER_MINUTE}px` }"
+                    :style="{ top: `${slot.minutes * pxPerMinute}px` }"
                 >
                     {{ slot.label }}
                 </span>
@@ -39,7 +39,7 @@
                     v-for="segment in offHoursByStaff[staff.id] || []"
                     :key="`off-${segment.start}`"
                     class="smb-off-hours"
-                    :style="{ top: `${segment.start * PX_PER_MINUTE}px`, height: `${(segment.end - segment.start) * PX_PER_MINUTE}px` }"
+                    :style="{ top: `${segment.start * pxPerMinute}px`, height: `${(segment.end - segment.start) * pxPerMinute}px` }"
                 ></div>
 
                 <div
@@ -113,7 +113,14 @@ const emit = defineEmits<{
 
 // Compacto (como na buk): um dia de trabalho inteiro cabe no ecrã de um
 // telemóvel grande sem fazer scroll.
-const PX_PER_MINUTE = 0.9
+// Mínimo compacto (como na buk). Se o dia couber no ecrã com folga, as
+// linhas esticam até ocupar a altura toda; se não couber, fica no mínimo e
+// faz-se scroll.
+const MIN_PX_PER_MINUTE = 0.9
+const MAX_PX_PER_MINUTE = 2.2
+const rootRef = ref<HTMLElement | null>(null)
+const availableHeight = ref(0)
+let resizeObserver: ResizeObserver | undefined
 const HEADER_HEIGHT = 48
 
 // Só o horário útil do dia: o horário de trabalho dos colaboradores visíveis,
@@ -132,8 +139,14 @@ const visibleHours = computed(() => {
 })
 const startHour = computed(() => visibleHours.value.start)
 const endHour = computed(() => visibleHours.value.end)
-const totalHeight = computed(() => (endHour.value - startHour.value) * 60 * PX_PER_MINUTE)
-const slotHeightPx = computed(() => (props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30) * PX_PER_MINUTE)
+const pxPerMinute = computed(() => {
+    const totalMinutes = Math.max(60, (endHour.value - startHour.value) * 60)
+    const fit = (availableHeight.value - HEADER_HEIGHT - 4) / totalMinutes
+
+    return Math.min(MAX_PX_PER_MINUTE, Math.max(MIN_PX_PER_MINUTE, fit))
+})
+const totalHeight = computed(() => (endHour.value - startHour.value) * 60 * pxPerMinute.value)
+const slotHeightPx = computed(() => (props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30) * pxPerMinute.value)
 
 const blockColors = getBlockColors()
 
@@ -300,12 +313,21 @@ const now = ref(new Date())
 let nowIntervalId: ReturnType<typeof setInterval> | undefined
 
 onMounted(() => {
+    if (rootRef.value) {
+        availableHeight.value = rootRef.value.clientHeight
+        resizeObserver = new ResizeObserver(() => {
+            availableHeight.value = rootRef.value?.clientHeight || 0
+        })
+        resizeObserver.observe(rootRef.value)
+    }
+
     nowIntervalId = setInterval(() => {
         now.value = new Date()
     }, 30000)
 })
 
 onBeforeUnmount(() => {
+    resizeObserver?.disconnect()
     if (nowIntervalId) {
         clearInterval(nowIntervalId)
     }
@@ -322,7 +344,7 @@ const nowLineTop = computed(() => {
         return null
     }
 
-    return minutes * PX_PER_MINUTE
+    return minutes * pxPerMinute.value
 })
 
 const initials = (name: string) => {
@@ -404,8 +426,8 @@ const eventStyle = (
     const leftPercent = widthPercent * column
 
     return {
-        top: `${clampedStart * PX_PER_MINUTE}px`,
-        height: `${Math.max(16, (clampedEnd - clampedStart) * PX_PER_MINUTE)}px`,
+        top: `${clampedStart * pxPerMinute.value}px`,
+        height: `${Math.max(16, (clampedEnd - clampedStart) * pxPerMinute.value)}px`,
         left: `calc(${leftPercent}% + 3px)`,
         width: `calc(${widthPercent}% - 6px)`,
         background: colors.backgroundColor,
@@ -420,7 +442,7 @@ const eventStyle = (
 const handleColumnClick = (event: MouseEvent, staffId: number) => {
     const column = event.currentTarget as HTMLElement
     const rect = column.getBoundingClientRect()
-    const offsetMinutes = (event.clientY - rect.top) / PX_PER_MINUTE
+    const offsetMinutes = (event.clientY - rect.top) / pxPerMinute.value
 
     const interval = props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30
     const maxMinutes = (endHour.value - startHour.value) * 60 - interval
