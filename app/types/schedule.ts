@@ -36,6 +36,7 @@ export type StaffBlock = {
     start_at: string
     end_at: string
     reason: string
+    recurrence_group?: string | null
     created_at: string
 }
 
@@ -62,4 +63,5 @@ export type Appointment = {
     notes: string
     discount_amount: string
     final_price: string
+    recurrence_group?: string | null
 }

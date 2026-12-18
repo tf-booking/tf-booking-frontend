@@ -1205,7 +1205,10 @@ const loadStaff = async () => {
             results: StaffMember[]
         }>(`/staff/?business=${selectedBusiness.value.id}`)
 
-        staffMembers.value = response.results
+        // Ativos primeiro, inativos no fim; dentro de cada grupo por nome.
+        staffMembers.value = [...response.results].sort(
+            (a, b) => Number(b.is_active) - Number(a.is_active) || a.name.localeCompare(b.name, 'pt')
+        )
     } catch (error) {
         console.error(error)
         errorMessage.value = 'Não foi possível carregar os colaboradores.'
@@ -1346,7 +1349,7 @@ const cancelEdit = () => {
 
 const confirmDeleteStaff = (staff: StaffMember) => {
     confirmModal.title = 'Apagar colaborador?'
-    confirmModal.message = `Tens a certeza que queres apagar "${staff.name}"? Esta ação não pode ser revertida.`
+    confirmModal.message = `Tens a certeza que queres apagar "${staff.name}"? Deixa de aparecer na equipa, na agenda e na página de marcações. As marcações antigas continuam no histórico. Esta ação não pode ser revertida.`
     confirmModal.confirmLabel = 'Apagar'
     confirmModal.danger = true
     confirmModal.onConfirm = () => deleteStaff(staff)
@@ -1390,9 +1393,9 @@ const deleteStaff = async (staff: StaffMember) => {
         }
 
         await loadStaff()
-    } catch (error) {
+    } catch (error: any) {
         console.error(error)
-        errorMessage.value = 'Não foi possível apagar o colaborador.'
+        errorMessage.value = error?.data?.detail || 'Não foi possível apagar o colaborador.'
     }
 }
 
@@ -2174,9 +2177,15 @@ button:disabled {
         gap: 14px;
     }
 
+    /* minmax(0, 1fr) e não 1fr: com 1fr a coluna alargava para caber o
+       nome de serviço mais comprido e o formulário saía do ecrã. */
     .staff-grid,
     .two-columns {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .form-card {
+        min-width: 0;
     }
 
     .form-card {
@@ -2244,6 +2253,39 @@ button:disabled {
         justify-content: space-between;
         width: 100%;
         max-width: none;
+    }
+
+    /* Cada serviço numa linha própria: nome à esquerda (pode partir em
+       duas linhas), minutos à direita. */
+    .services-check-list {
+        flex-direction: column;
+        flex-wrap: nowrap;
+    }
+
+    .service-check-row {
+        width: 100%;
+        min-width: 0;
+    }
+
+    .service-check {
+        flex: 1;
+        min-width: 0;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        border-radius: 16px;
+    }
+
+    .service-check-name {
+        white-space: normal;
+        line-height: 1.25;
+    }
+
+    .service-duration-override {
+        flex-shrink: 0;
+    }
+
+    .input-compact {
+        width: 62px;
     }
 }
 </style>

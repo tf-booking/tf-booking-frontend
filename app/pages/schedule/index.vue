@@ -67,7 +67,7 @@
                             >
                                 <option :value="null" disabled>Colaborador</option>
 
-                                <option v-for="staff in staffMembers" :key="staff.id" :value="staff.id">
+                                <option v-for="staff in orderedStaffMembers" :key="staff.id" :value="staff.id">
                                     {{ staff.name }}
                                 </option>
                             </select>
@@ -132,7 +132,7 @@
                         
                         <ScheduleMobileBoard
                             v-if="!isLoadingMobileDay"
-                            :staff-members="staffMembers"
+                            :staff-members="orderedStaffMembers"
                             :appointments="mobileAppointments"
                             :blocks="mobileBlocks"
                             :working-hours="mobileWorkingHours"
@@ -348,10 +348,18 @@
                                     </select>
                                 </div>
 
-                                <div v-if="blockForm.repeat !== 'none'">
-                                    <label class="label">Repetir até</label>
-                                    <DateField v-model="blockForm.repeat_until" />
-                                </div>
+                                <template v-if="blockForm.repeat !== 'none'">
+                                    <label class="toggle-row">
+                                        <input v-model="blockForm.repeat_no_end_date" type="checkbox"
+                                            @change="blockForm.repeat_until = ''" />
+                                        <span>Sem data limite</span>
+                                    </label>
+
+                                    <div v-if="!blockForm.repeat_no_end_date">
+                                        <label class="label">Repetir até</label>
+                                        <DateField v-model="blockForm.repeat_until" />
+                                    </div>
+                                </template>
                             </template>
 
                             <div class="form-actions">
@@ -489,6 +497,38 @@
                             </button>
                         </div>
                     </div>
+
+                    <div v-else-if="modalStep === 'series-delete' && seriesDelete" class="modal-detail">
+                        <p class="tf-eyebrow">{{ seriesDelete.kind === 'block' ? 'Bloqueio' : 'Marcação' }} que se repete</p>
+                        <h2>O que queres apagar?</h2>
+
+                        <p class="muted-text">
+                            {{ seriesDelete.kind === 'block' ? 'Este bloqueio faz' : 'Esta marcação faz' }}
+                            parte de uma série que se repete.
+                        </p>
+
+                        <div class="series-delete-options">
+                            <button class="btn btn-secondary" type="button" :disabled="isDeletingSeries"
+                                @click="confirmSeriesDelete('')">
+                                {{ seriesDelete.kind === 'block' ? 'Só este bloqueio' : 'Só esta marcação' }}
+                            </button>
+
+                            <button class="btn btn-secondary" type="button" :disabled="isDeletingSeries"
+                                @click="confirmSeriesDelete('following')">
+                                {{ seriesDelete.kind === 'block' ? 'Este e os seguintes' : 'Esta e as seguintes' }}
+                            </button>
+
+                            <button class="btn btn-danger" type="button" :disabled="isDeletingSeries"
+                                @click="confirmSeriesDelete('all')">
+                                {{ seriesDelete.kind === 'block' ? 'Todos os que ainda não passaram' : 'Todas as que ainda não passaram' }}
+                            </button>
+
+                            <button class="btn btn-link-back" type="button" :disabled="isDeletingSeries"
+                                @click="cancelSeriesDelete">
+                                Voltar
+                            </button>
+                        </div>
+                    </div>
                     </div>
                 </div>
             </div>
@@ -517,6 +557,7 @@ import type {
     WorkingHour,
 } from '~/types/schedule'
 import { findNextAppointmentId, getAppointmentColors, getBlockColors, getClosedDayColors } from '~/utils/scheduleColors'
+import { computeVisibleHours } from '~/utils/scheduleRange'
 
 definePageMeta({
     middleware: 'auth',
@@ -562,6 +603,7 @@ type ModalStep =
     | 'appointment-detail'
     | 'appointment-edit'
     | 'block-detail'
+    | 'series-delete'
 
 type GoogleCalendarStatus = {
     is_configured: boolean
@@ -616,6 +658,9 @@ const MAX_RECURRENCE_OCCURRENCES = 104
 const businesses = ref<Business[]>([])
 const selectedBusiness = ref<Business | null>(null)
 const isPro = computed(() => selectedBusiness.value?.plan === 'pro')
+// Grelha da agenda interna: sempre 30 em 30 minutos. Não depende do
+// "intervalo entre marcações" das definições do negócio, que só controla os
+// horários oferecidos aos clientes na página pública.
 const slotIntervalMinutes = ref(30)
 
 const services = ref<Service[]>([])
@@ -669,6 +714,7 @@ const blockForm = reactive({
     reason: '',
     repeat: 'none' as RecurrenceFrequency,
     repeat_until: '',
+    repeat_no_end_date: false,
 })
 
 const appointmentForm = reactive({
@@ -694,6 +740,19 @@ const appointmentEditForm = reactive({
     end_time: '',
     discount_amount: '',
     notes: '',
+})
+
+// A coluna do próprio utilizador (ex.: o dono) aparece sempre primeiro.
+const orderedStaffMembers = computed(() => {
+    const ownId = currentUser.value?.id
+
+    if (!ownId) {
+        return staffMembers.value
+    }
+
+    return [...staffMembers.value].sort(
+        (a, b) => Number(b.user === ownId) - Number(a.user === ownId)
+    )
 })
 
 const selectedStaff = computed(() => {
@@ -848,6 +907,7 @@ const calendarEvents = computed<EventInput[]>(() => {
         backgroundColor: blockColors.backgroundColor,
         borderColor: blockColors.borderColor,
         textColor: blockColors.textColor,
+        classNames: ['tf-block-event'],
         extendedProps: {
             type: 'block',
             source: block,
@@ -932,6 +992,14 @@ const minutesToDuration = (minutes: number) => {
     return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}:00`
 }
 
+// Só o horário útil: o horário de trabalho do colaborador, alargado se
+// houver marcações/bloqueios fora dele na semana visível (bloqueios de dia
+// inteiro, ex. férias, não contam - ver computeVisibleHours).
+const desktopVisibleHours = computed(() => computeVisibleHours(
+    workingHours.value,
+    [...appointments.value, ...blocks.value],
+))
+
 const calendarOptions = computed<CalendarOptions>(() => ({
     plugins: [
         dayGridPlugin,
@@ -946,8 +1014,8 @@ const calendarOptions = computed<CalendarOptions>(() => ({
     allDaySlot: false,
     nowIndicator: true,
     height: 'auto',
-    slotMinTime: '07:00:00',
-    slotMaxTime: '22:00:00',
+    slotMinTime: `${String(desktopVisibleHours.value.start).padStart(2, '0')}:00:00`,
+    slotMaxTime: `${String(desktopVisibleHours.value.end).padStart(2, '0')}:00:00`,
     slotDuration: minutesToDuration(slotIntervalMinutes.value),
     slotLabelInterval: minutesToDuration(slotIntervalMinutes.value),
     snapDuration: minutesToDuration(Math.min(15, slotIntervalMinutes.value)),
@@ -964,18 +1032,6 @@ const calendarOptions = computed<CalendarOptions>(() => ({
     datesSet: handleDatesSet,
     ...(currentView.value !== 'dayGridMonth' ? { dayHeaderContent: renderDayHeader } : {}),
 }))
-
-watch(slotIntervalMinutes, (minutes) => {
-    const api = getCalendarApi()
-
-    if (!api) {
-        return
-    }
-
-    api.setOption('slotDuration', minutesToDuration(minutes))
-    api.setOption('slotLabelInterval', minutesToDuration(minutes))
-    api.setOption('snapDuration', minutesToDuration(Math.min(15, minutes)))
-})
 
 const resetMessages = () => {
     errorMessage.value = ''
@@ -1099,6 +1155,7 @@ const resetBlockForm = () => {
     blockForm.reason = ''
     blockForm.repeat = 'none'
     blockForm.repeat_until = ''
+    blockForm.repeat_no_end_date = false
 }
 
 const resetAppointmentForm = () => {
@@ -1343,23 +1400,6 @@ const loadBusinesses = async () => {
         errorMessage.value = 'Não foi possível carregar o negócio do utilizador.'
     } finally {
         isLoadingBusinesses.value = false
-    }
-}
-
-const loadScheduleSettings = async () => {
-    if (!selectedBusiness.value) {
-        return
-    }
-
-    try {
-        const response = await apiFetch<{ slot_interval_minutes: number }>(
-            '/businesses/me-settings/',
-            { query: { business_uuid: selectedBusiness.value.uuid } }
-        )
-
-        slotIntervalMinutes.value = response.slot_interval_minutes
-    } catch (error) {
-        console.error('Erro ao carregar definições da agenda:', error)
     }
 }
 
@@ -1717,7 +1757,7 @@ const handleMobileCreate = () => {
         return
     }
 
-    selectedStaffId.value = staffMembers.value[0]!.id
+    selectedStaffId.value = orderedStaffMembers.value[0]!.id
     openNewAppointmentModal()
 }
 
@@ -1800,8 +1840,8 @@ const saveBlock = async () => {
         return
     }
 
-    if (blockForm.repeat !== 'none' && !blockForm.repeat_until) {
-        errorMessage.value = 'Escolhe até quando o bloqueio se repete.'
+    if (blockForm.repeat !== 'none' && !blockForm.repeat_no_end_date && !blockForm.repeat_until) {
+        errorMessage.value = 'Escolhe até quando o bloqueio se repete ou marca "Sem data limite".'
         return
     }
 
@@ -1811,6 +1851,10 @@ const saveBlock = async () => {
         blockForm.repeat,
         blockForm.repeat_until,
     )
+
+    // Todas as ocorrências partilham este id, para depois se poder apagar a
+    // série inteira de uma vez.
+    const recurrenceGroup = blockForm.repeat !== 'none' ? crypto.randomUUID() : null
 
     try {
         isSavingBlock.value = true
@@ -1827,6 +1871,7 @@ const saveBlock = async () => {
                         start_at: toDateTimePayload(occurrence.startDate, blockForm.start_time),
                         end_at: toDateTimePayload(occurrence.endDate, blockForm.end_time),
                         reason: blockForm.reason,
+                        recurrence_group: recurrenceGroup,
                     },
                 })
 
@@ -1876,6 +1921,59 @@ const editBlock = (block: StaffBlock) => {
     blockForm.repeat_until = ''
 }
 
+type SeriesDeleteScope = '' | 'following' | 'all'
+
+// Ao apagar algo que faz parte de uma série recorrente, a modal pergunta
+// primeiro se é só este, este e os seguintes, ou todos os que faltam.
+const seriesDelete = ref<{
+    kind: 'block' | 'appointment'
+    uuid: string
+    returnStep: ModalStep
+} | null>(null)
+const isDeletingSeries = ref(false)
+
+const cancelSeriesDelete = () => {
+    modalStep.value = seriesDelete.value?.returnStep || 'choice'
+    seriesDelete.value = null
+}
+
+const confirmSeriesDelete = async (scope: SeriesDeleteScope) => {
+    if (!seriesDelete.value) {
+        return
+    }
+
+    const { kind, uuid } = seriesDelete.value
+
+    isDeletingSeries.value = true
+
+    try {
+        if (kind === 'block') {
+            await deleteBlock(uuid, scope)
+        } else {
+            await deleteAppointment(uuid, scope)
+        }
+    } finally {
+        isDeletingSeries.value = false
+        seriesDelete.value = null
+    }
+}
+
+const deleteBlock = async (uuid: string, scope: SeriesDeleteScope = '') => {
+    try {
+        await apiFetch(`/staff-blocks/${uuid}/`, {
+            method: 'DELETE',
+            query: scope ? { scope } : undefined,
+        })
+
+        successMessage.value = scope ? 'Bloqueios apagados com sucesso.' : 'Bloqueio apagado com sucesso.'
+        closeModal()
+        await refreshScheduleData()
+    } catch (error) {
+        console.error(error)
+        errorMessage.value = 'Não foi possível apagar o bloqueio.'
+    }
+}
+
 const deleteBlockFromModal = async () => {
     const block = modalBlock.value || editingBlock.value
 
@@ -1883,18 +1981,13 @@ const deleteBlockFromModal = async () => {
         return
     }
 
-    try {
-        await apiFetch(`/staff-blocks/${block.uuid}/`, {
-            method: 'DELETE',
-        })
-
-        successMessage.value = 'Bloqueio apagado com sucesso.'
-        closeModal()
-        await refreshScheduleData()
-    } catch (error) {
-        console.error(error)
-        errorMessage.value = 'Não foi possível apagar o bloqueio.'
+    if (block.recurrence_group) {
+        seriesDelete.value = { kind: 'block', uuid: block.uuid, returnStep: modalStep.value }
+        modalStep.value = 'series-delete'
+        return
     }
+
+    await deleteBlock(block.uuid)
 }
 
 const saveAppointment = async () => {
@@ -2069,23 +2162,36 @@ const saveAppointmentEdit = async () => {
     }
 }
 
-const deleteAppointmentFromModal = async () => {
-    if (!modalAppointment.value) {
-        return
-    }
-
+const deleteAppointment = async (uuid: string, scope: SeriesDeleteScope = '') => {
     try {
-        await apiFetch(`/appointments/${modalAppointment.value.uuid}/`, {
+        await apiFetch(`/appointments/${uuid}/`, {
             method: 'DELETE',
+            query: scope ? { scope } : undefined,
         })
 
-        successMessage.value = 'Marcação apagada com sucesso.'
+        successMessage.value = scope ? 'Marcações apagadas com sucesso.' : 'Marcação apagada com sucesso.'
         closeModal()
         await refreshScheduleData()
     } catch (error) {
         console.error(error)
         errorMessage.value = 'Não foi possível apagar a marcação.'
     }
+}
+
+const deleteAppointmentFromModal = async () => {
+    const appointment = modalAppointment.value
+
+    if (!appointment) {
+        return
+    }
+
+    if (appointment.recurrence_group) {
+        seriesDelete.value = { kind: 'appointment', uuid: appointment.uuid, returnStep: modalStep.value }
+        modalStep.value = 'series-delete'
+        return
+    }
+
+    await deleteAppointment(appointment.uuid)
 }
 
 watch(isMobileLayout, (mobile) => {
@@ -2214,9 +2320,8 @@ onMounted(async () => {
         await loadCurrentBusiness()
         await loadBusinesses()
 
-        // Estas 4 só dependem do negócio selecionado, não umas das outras.
+        // Estas 3 só dependem do negócio selecionado, não umas das outras.
         await Promise.all([
-            loadScheduleSettings(),
             loadGoogleCalendarStatus(),
             loadServices(),
             loadStaff(),
@@ -2581,6 +2686,17 @@ button:disabled {
     cursor: pointer;
 }
 
+/* Bloqueio: riscas horizontais para se distinguir logo de uma marcação. */
+.calendar-card :deep(.tf-block-event) {
+    background-image: repeating-linear-gradient(
+        180deg,
+        rgba(239, 68, 68, 0.22) 0,
+        rgba(239, 68, 68, 0.22) 2px,
+        transparent 2px,
+        transparent 8px
+    );
+}
+
 .calendar-card :deep(.tf-event) {
     display: flex;
     flex-direction: column;
@@ -2868,6 +2984,26 @@ button:disabled {
 
 .two-columns .input {
     min-width: 0;
+}
+
+.series-delete-options {
+    display: grid;
+    gap: 10px;
+    margin-top: 16px;
+}
+
+.series-delete-options .btn {
+    width: 100%;
+    justify-content: center;
+}
+
+.btn-link-back {
+    min-height: 40px;
+    border: 0;
+    background: transparent;
+    color: var(--tf-muted, #6b7280);
+    font-weight: 700;
+    cursor: pointer;
 }
 
 .form-actions {

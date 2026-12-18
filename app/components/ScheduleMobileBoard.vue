@@ -1,6 +1,6 @@
 <template>
     <div class="smb-root">
-        <div class="smb-grid" :style="{ gridTemplateColumns: `52px repeat(${staffMembers.length}, minmax(150px, 1fr))` }">
+        <div class="smb-grid" :style="{ gridTemplateColumns: `52px repeat(${staffMembers.length}, minmax(120px, 1fr))` }">
             <div class="smb-corner"></div>
 
             <div v-for="staff in staffMembers" :key="`head-${staff.id}`" class="smb-head">
@@ -52,6 +52,7 @@
                     v-for="item in layoutItemsByStaff[staff.id] || []"
                     :key="item.key"
                     class="smb-event"
+                    :class="{ 'is-block': item.type === 'block' }"
                     :style="eventStyle(
                         item.start_at,
                         item.end_at,
@@ -63,13 +64,13 @@
                     )"
                     @click="item.type === 'block' ? $emit('open-block', item.source as StaffBlock) : $emit('open-appointment', item.source as Appointment)"
                 >
-                    <template v-if="item.type === 'block'">
+                    <p v-if="item.type === 'block'" class="smb-event-line">
                         <strong>{{ (item.source as StaffBlock).reason || 'Bloqueado' }}</strong>
-                    </template>
-                    <template v-else>
-                        <strong>{{ (item.source as Appointment).service_name || 'Marcação' }}</strong>
-                        <span>{{ (item.source as Appointment).customer_name }}</span>
-                    </template>
+                    </p>
+                    <p v-else class="smb-event-line">
+                        <strong>{{ (item.source as Appointment).customer_name || 'Cliente' }}</strong>
+                        <span> · {{ (item.source as Appointment).service_name || 'Marcação' }}</span>
+                    </p>
                 </div>
             </div>
 
@@ -82,6 +83,7 @@
 
 <script setup lang="ts">
 import { getAppointmentColors, getBlockColors, findNextAppointmentId } from '~/utils/scheduleColors'
+import { computeVisibleHours } from '~/utils/scheduleRange'
 import type {
     Appointment,
     StaffBlock,
@@ -106,22 +108,32 @@ const emit = defineEmits<{
     'create-at': [payload: { staffId: number; time: string }]
 }>()
 
-const START_HOUR = 7
-const END_HOUR = 22
-const PX_PER_MINUTE = 1.4
-const HEADER_HEIGHT = 56
-const totalHeight = (END_HOUR - START_HOUR) * 60 * PX_PER_MINUTE
+// Compacto (como na buk): um dia de trabalho inteiro cabe no ecrã de um
+// telemóvel grande sem fazer scroll.
+const PX_PER_MINUTE = 0.9
+const HEADER_HEIGHT = 48
+
+// Só o horário útil do dia: o horário de trabalho dos colaboradores visíveis,
+// alargado se houver marcações/bloqueios fora dele (bloqueios de dia
+// inteiro, ex. férias, não contam - ver computeVisibleHours).
+const visibleHours = computed(() => computeVisibleHours(
+    props.workingHours,
+    [...props.appointments, ...props.blocks],
+))
+const startHour = computed(() => visibleHours.value.start)
+const endHour = computed(() => visibleHours.value.end)
+const totalHeight = computed(() => (endHour.value - startHour.value) * 60 * PX_PER_MINUTE)
 const slotHeightPx = computed(() => (props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30) * PX_PER_MINUTE)
 
 const blockColors = getBlockColors()
 
 const timeSlots = computed(() => {
     const slots: { minutes: number; label: string }[] = []
-    const totalMinutes = (END_HOUR - START_HOUR) * 60
+    const totalMinutes = (endHour.value - startHour.value) * 60
     const interval = props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30
 
     for (let minutes = 0; minutes < totalMinutes; minutes += interval) {
-        const hour = START_HOUR + Math.floor(minutes / 60)
+        const hour = startHour.value + Math.floor(minutes / 60)
         const minute = minutes % 60
 
         slots.push({
@@ -240,12 +252,25 @@ const layoutStaffEvents = (blocksForStaff: StaffBlock[], appointmentsForStaff: A
     return result
 }
 
+// Bloqueios que ficam todos fora das horas visíveis não se desenham.
+const isInsideVisibleHours = (block: StaffBlock) => {
+    const start = new Date(block.start_at)
+    const end = new Date(block.end_at)
+    const dayStart = new Date(`${props.date}T00:00:00`)
+    const startMinutes = start < dayStart ? 0 : minutesFromMidnight(block.start_at)
+    const endMinutes = end.toDateString() !== start.toDateString() || start < dayStart
+        ? 24 * 60
+        : minutesFromMidnight(block.end_at)
+
+    return endMinutes > startHour.value * 60 && startMinutes < endHour.value * 60
+}
+
 const layoutItemsByStaff = computed(() => {
     const map: Record<number, LayoutItem[]> = {}
 
     for (const staff of props.staffMembers) {
         map[staff.id] = layoutStaffEvents(
-            blocksByStaff.value[staff.id] || [],
+            (blocksByStaff.value[staff.id] || []).filter(isInsideVisibleHours),
             appointmentsByStaff.value[staff.id] || [],
         )
     }
@@ -281,9 +306,9 @@ const nowLineTop = computed(() => {
         return null
     }
 
-    const minutes = now.value.getHours() * 60 + now.value.getMinutes() - START_HOUR * 60
+    const minutes = now.value.getHours() * 60 + now.value.getMinutes() - startHour.value * 60
 
-    if (minutes < 0 || minutes > (END_HOUR - START_HOUR) * 60) {
+    if (minutes < 0 || minutes > (endHour.value - startHour.value) * 60) {
         return null
     }
 
@@ -313,8 +338,8 @@ const workingHourStyle = (wh: WorkingHour) => {
     const [startHour, startMinute] = wh.start_time.split(':').map(Number)
     const [endHour, endMinute] = wh.end_time.split(':').map(Number)
 
-    const startMinutes = startHour * 60 + startMinute - START_HOUR * 60
-    const endMinutes = endHour * 60 + endMinute - START_HOUR * 60
+    const startMinutes = startHour * 60 + startMinute - startHour.value * 60
+    const endMinutes = endHour * 60 + endMinute - startHour.value * 60
 
     const top = Math.max(0, startMinutes) * PX_PER_MINUTE
     const height = Math.max(0, endMinutes - Math.max(0, startMinutes)) * PX_PER_MINUTE
@@ -332,18 +357,18 @@ const eventStyle = (
     column = 0,
     columnCount = 1,
 ) => {
-    const startMinutes = minutesFromMidnight(startAt) - START_HOUR * 60
-    const endMinutes = minutesFromMidnight(endAt) - START_HOUR * 60
+    const startMinutes = minutesFromMidnight(startAt) - startHour.value * 60
+    const endMinutes = minutesFromMidnight(endAt) - startHour.value * 60
 
-    const clampedStart = Math.max(0, Math.min(startMinutes, (END_HOUR - START_HOUR) * 60))
-    const clampedEnd = Math.max(clampedStart, Math.min(endMinutes, (END_HOUR - START_HOUR) * 60))
+    const clampedStart = Math.max(0, Math.min(startMinutes, (endHour.value - startHour.value) * 60))
+    const clampedEnd = Math.max(clampedStart, Math.min(endMinutes, (endHour.value - startHour.value) * 60))
 
     const widthPercent = 100 / columnCount
     const leftPercent = widthPercent * column
 
     return {
         top: `${clampedStart * PX_PER_MINUTE}px`,
-        height: `${Math.max(18, (clampedEnd - clampedStart) * PX_PER_MINUTE)}px`,
+        height: `${Math.max(16, (clampedEnd - clampedStart) * PX_PER_MINUTE)}px`,
         left: `calc(${leftPercent}% + 3px)`,
         width: `calc(${widthPercent}% - 6px)`,
         background: colors.backgroundColor,
@@ -361,13 +386,13 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
     const offsetMinutes = (event.clientY - rect.top) / PX_PER_MINUTE
 
     const interval = props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30
-    const maxMinutes = (END_HOUR - START_HOUR) * 60 - interval
+    const maxMinutes = (endHour.value - startHour.value) * 60 - interval
     const roundedMinutes = Math.min(
         Math.max(0, Math.round(offsetMinutes / interval) * interval),
         Math.max(0, maxMinutes)
     )
 
-    const hour = START_HOUR + Math.floor(roundedMinutes / 60)
+    const hour = startHour.value + Math.floor(roundedMinutes / 60)
     const minute = roundedMinutes % 60
     const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
 
@@ -388,7 +413,7 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
 .smb-grid {
     position: relative;
     display: grid;
-    grid-template-rows: 56px auto;
+    grid-template-rows: 48px auto;
     width: max-content;
     min-width: 100%;
 }
@@ -411,7 +436,7 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-width: 150px;
+    min-width: 120px;
     padding: 0 10px;
     background: var(--tf-white);
     border-bottom: 1px solid var(--tf-border);
@@ -469,7 +494,7 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
 
 .smb-column {
     position: relative;
-    min-width: 150px;
+    min-width: 120px;
     border-left: 1px solid var(--tf-border);
     background-image: repeating-linear-gradient(
         to bottom,
@@ -500,30 +525,38 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
 .smb-event {
     position: absolute;
     overflow: hidden;
-    padding: 4px 6px;
+    padding: 3px 5px;
     border: 1px solid;
-    border-radius: 8px;
+    border-radius: 6px;
     cursor: pointer;
 }
 
-.smb-event strong {
-    display: block;
+/* Bloqueio: riscas horizontais para se distinguir logo de uma marcação. */
+.smb-event.is-block {
+    background-image: repeating-linear-gradient(
+        180deg,
+        rgba(239, 68, 68, 0.22) 0,
+        rgba(239, 68, 68, 0.22) 2px,
+        transparent 2px,
+        transparent 8px
+    ) !important;
+}
+
+.smb-event-line {
+    margin: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-size: 11px;
-    font-weight: 800;
-    line-height: 1.2;
+    line-height: 1.3;
 }
 
-.smb-event span {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 10px;
+.smb-event-line strong {
+    font-weight: 800;
+}
+
+.smb-event-line span {
     font-weight: 600;
-    line-height: 1.2;
     opacity: 0.8;
 }
 
