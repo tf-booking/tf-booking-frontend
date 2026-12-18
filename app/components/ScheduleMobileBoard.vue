@@ -122,6 +122,7 @@ const rootRef = ref<HTMLElement | null>(null)
 const availableHeight = ref(0)
 let resizeObserver: ResizeObserver | undefined
 const HEADER_HEIGHT = 48
+const BOTTOM_PADDING = 14
 
 // Só o horário útil do dia: o horário de trabalho dos colaboradores visíveis,
 // alargado se houver marcações/bloqueios fora dele (bloqueios de dia
@@ -141,7 +142,7 @@ const startHour = computed(() => visibleHours.value.start)
 const endHour = computed(() => visibleHours.value.end)
 const pxPerMinute = computed(() => {
     const totalMinutes = Math.max(60, (endHour.value - startHour.value) * 60)
-    const fit = (availableHeight.value - HEADER_HEIGHT - 4) / totalMinutes
+    const fit = (availableHeight.value - HEADER_HEIGHT - BOTTOM_PADDING - 4) / totalMinutes
 
     return Math.min(MAX_PX_PER_MINUTE, Math.max(MIN_PX_PER_MINUTE, fit))
 })
@@ -155,7 +156,7 @@ const timeSlots = computed(() => {
     const totalMinutes = (endHour.value - startHour.value) * 60
     const interval = props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30
 
-    for (let minutes = 0; minutes < totalMinutes; minutes += interval) {
+    for (let minutes = 0; minutes <= totalMinutes; minutes += interval) {
         const hour = startHour.value + Math.floor(minutes / 60)
         const minute = minutes % 60
 
@@ -474,6 +475,8 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
     display: grid;
     grid-template-rows: 48px auto;
     width: max-content;
+    /* Espaço para a etiqueta da última hora (ex.: 19:00) aparecer inteira. */
+    padding-bottom: 14px;
     min-width: 100%;
 }
 
