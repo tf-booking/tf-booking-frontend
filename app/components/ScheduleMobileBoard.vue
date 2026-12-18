@@ -1,5 +1,5 @@
 <template>
-    <div ref="rootRef" class="smb-root" :style="scheduleCssVars">
+    <div class="smb-root" :style="scheduleCssVars">
         <div class="smb-grid" :style="{ gridTemplateColumns: `52px repeat(${staffMembers.length}, minmax(120px, 1fr))` }">
             <div class="smb-corner"></div>
 
@@ -113,16 +113,10 @@ const emit = defineEmits<{
 
 // Compacto (como na buk): um dia de trabalho inteiro cabe no ecrã de um
 // telemóvel grande sem fazer scroll.
-// Mínimo compacto (como na buk). Se o dia couber no ecrã com folga, as
-// linhas esticam até ocupar a altura toda; se não couber, fica no mínimo e
-// faz-se scroll.
-const MIN_PX_PER_MINUTE = 0.9
-const MAX_PX_PER_MINUTE = 2.2
-const rootRef = ref<HTMLElement | null>(null)
-const availableHeight = ref(0)
-let resizeObserver: ResizeObserver | undefined
+// Tamanho fixo e compacto (como na buk): um dia de trabalho inteiro cabe
+// no ecrã de um telemóvel grande.
+const PX_PER_MINUTE = 0.9
 const HEADER_HEIGHT = 48
-const BOTTOM_PADDING = 14
 
 // Só o horário útil do dia: o horário de trabalho dos colaboradores visíveis,
 // alargado se houver marcações/bloqueios fora dele (bloqueios de dia
@@ -140,12 +134,7 @@ const visibleHours = computed(() => {
 })
 const startHour = computed(() => visibleHours.value.start)
 const endHour = computed(() => visibleHours.value.end)
-const pxPerMinute = computed(() => {
-    const totalMinutes = Math.max(60, (endHour.value - startHour.value) * 60)
-    const fit = (availableHeight.value - HEADER_HEIGHT - BOTTOM_PADDING - 4) / totalMinutes
-
-    return Math.min(MAX_PX_PER_MINUTE, Math.max(MIN_PX_PER_MINUTE, fit))
-})
+const pxPerMinute = computed(() => PX_PER_MINUTE)
 const totalHeight = computed(() => (endHour.value - startHour.value) * 60 * pxPerMinute.value)
 const slotHeightPx = computed(() => (props.slotIntervalMinutes > 0 ? props.slotIntervalMinutes : 30) * pxPerMinute.value)
 
@@ -316,21 +305,12 @@ const now = ref(new Date())
 let nowIntervalId: ReturnType<typeof setInterval> | undefined
 
 onMounted(() => {
-    if (rootRef.value) {
-        availableHeight.value = rootRef.value.clientHeight
-        resizeObserver = new ResizeObserver(() => {
-            availableHeight.value = rootRef.value?.clientHeight || 0
-        })
-        resizeObserver.observe(rootRef.value)
-    }
-
     nowIntervalId = setInterval(() => {
         now.value = new Date()
     }, 30000)
 })
 
 onBeforeUnmount(() => {
-    resizeObserver?.disconnect()
     if (nowIntervalId) {
         clearInterval(nowIntervalId)
     }
