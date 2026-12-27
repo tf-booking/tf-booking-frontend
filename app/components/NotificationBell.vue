@@ -156,6 +156,13 @@ const toDateQuery = (iso: string) => {
 const handleNotificationClick = (notification: NotificationItem) => {
     markAsRead(notification.id)
 
+    // Colaborador aceitou o convite: abre a página da equipa.
+    if (notification.notification_type === 'staff_joined') {
+        closePanel()
+        router.push('/staff')
+        return
+    }
+
     // Aviso "série a terminar": abre a agenda com a janela para prolongar
     // (ou ignorar) a série.
     if (notification.notification_type === 'recurrence_ending') {
@@ -421,6 +428,11 @@ onBeforeUnmount(() => {
 .nb-item-appointment_status_changed,
 .nb-item-appointment_rescheduled {
     border-left-color: var(--tf-black);
+}
+
+.nb-item-staff_joined {
+    border-left-color: var(--tf-accent-strong);
+    background: #f7fde4;
 }
 
 .nb-item-recurrence_ending {
