@@ -19,7 +19,6 @@
             <div class="smb-time-axis" :style="{ height: `${totalHeight}px` }">
                 <span
                     v-for="slot in timeSlots"
-                    v-show="slot.minutes > 0"
                     :key="slot.minutes"
                     class="smb-time-label"
                     :style="{ top: `${slot.minutes * pxPerMinute}px` }"
@@ -77,7 +76,7 @@
                 </div>
             </div>
 
-            <div v-if="nowLineTop !== null" class="smb-now-line" :style="{ top: `${HEADER_HEIGHT + nowLineTop}px` }">
+            <div v-if="nowLineTop !== null" class="smb-now-line" :style="{ top: `${HEADER_HEIGHT + BODY_TOP_GAP + nowLineTop}px` }">
                 <span class="smb-now-dot"></span>
             </div>
         </div>
@@ -117,6 +116,9 @@ const emit = defineEmits<{
 // no ecrã de um telemóvel grande.
 const PX_PER_MINUTE = 0.9
 const HEADER_HEIGHT = 48
+// Espaço entre o cabeçalho e a grelha para a etiqueta da 1.ª hora (ex.: 09:00)
+// aparecer inteira em vez de ficar escondida por baixo do cabeçalho.
+const BODY_TOP_GAP = 8
 
 // Só o horário útil do dia: o horário de trabalho dos colaboradores visíveis,
 // alargado se houver marcações/bloqueios fora dele (bloqueios de dia
@@ -513,6 +515,12 @@ const handleColumnClick = (event: MouseEvent, staffId: number) => {
     white-space: nowrap;
     font-size: 13px;
     font-weight: 800;
+}
+
+.smb-time-axis,
+.smb-column {
+    /* Igual a BODY_TOP_GAP no script. */
+    margin-top: 8px;
 }
 
 .smb-time-axis {
